@@ -13,7 +13,7 @@ enum GuardFiles {
     static let guardLabel = "local.wireguard-kill-switch.guard"
     static let supervisorLabel = "local.wireguard-kill-switch.supervisor"
     static let appBundleID = "local.wireguard-kill-switch.settings"
-    static let agentVersion = 2
+    static let agentVersion = 3
 
     static func load<T: Decodable>(_ type: T.Type, from url: URL) throws -> T {
         try JSONDecoder().decode(type, from: Data(contentsOf: url))

@@ -4,6 +4,10 @@ import Foundation
 private func boundedCommand(_ executable: String, _ arguments: [String], timeout: TimeInterval) -> String? {
     let task = Process()
     let output = Pipe()
+    defer {
+        try? output.fileHandleForReading.close()
+        try? output.fileHandleForWriting.close()
+    }
     task.executableURL = URL(fileURLWithPath: executable)
     task.arguments = arguments
     task.standardInput = FileHandle.nullDevice
