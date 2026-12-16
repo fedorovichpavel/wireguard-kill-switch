@@ -13,6 +13,7 @@ enum GuardFiles {
     static let guardLabel = "local.wireguard-kill-switch.guard"
     static let supervisorLabel = "local.wireguard-kill-switch.supervisor"
     static let appBundleID = "local.wireguard-kill-switch.settings"
+    static let agentVersion = 2
 
     static func load<T: Decodable>(_ type: T.Type, from url: URL) throws -> T {
         try JSONDecoder().decode(type, from: Data(contentsOf: url))
@@ -95,9 +96,10 @@ struct WireGuardProfile: Codable, Equatable {
         return profiles
     }
 
-    static func selected(_ id: UUID?, in profiles: [Self]) -> Self? {
-        if let id { return profiles.first { $0.id == id } }
-        return profiles.count == 1 ? profiles.first : nil
+    static func monitoringID(savedID: UUID?, profiles: [Self]?) -> UUID? {
+        if let savedID { return savedID }
+        guard let profiles, profiles.count == 1 else { return nil }
+        return profiles[0].id
     }
 }
 
@@ -114,7 +116,7 @@ struct GuardHeartbeat: Codable {
     let error: String?
     let profiles: [WireGuardProfile]?
     let profileID: UUID?
-    let supportsProfileSelection: Bool?
+    let agentVersion: Int?
 
     var isFresh: Bool {
         let age = ProcessInfo.processInfo.systemUptime - uptime

@@ -126,8 +126,8 @@ private func enforceSettings() -> Never {
             profiles = listWireGuardProfiles()
             refreshProfilesAt = ProcessInfo.processInfo.systemUptime + 3
         }
-        let profile = WireGuardProfile.selected(settings.profileID, in: profiles ?? [])
-        let state = tunnelState(for: profile?.id)
+        let profileID = WireGuardProfile.monitoringID(savedID: settings.profileID, profiles: profiles)
+        let state = tunnelState(for: profileID)
         if settings.enabled, state != .connected {
             if let enforcementError = matchingProcessError(appPaths: protectedPaths) {
                 statusError = enforcementError
@@ -142,8 +142,8 @@ private func enforceSettings() -> Never {
             enabled: settings.enabled,
             error: statusError,
             profiles: profiles,
-            profileID: profile?.id,
-            supportsProfileSelection: true
+            profileID: profileID,
+            agentVersion: GuardFiles.agentVersion
         )
         if let old = lastPublished,
            uptime - old.uptime < 0.75,
@@ -188,8 +188,8 @@ struct GuardMain {
         switch CommandLine.arguments.dropFirst().first {
         case "--probe":
             let config = try? SettingsConfig.load()
-            let profile = WireGuardProfile.selected(config?.profileID, in: listWireGuardProfiles() ?? [])
-            print(tunnelState(for: profile?.id).rawValue)
+            let id = WireGuardProfile.monitoringID(savedID: config?.profileID, profiles: listWireGuardProfiles())
+            print(tunnelState(for: id).rawValue)
         case "--supervise":
             superviseGuard()
         case nil:

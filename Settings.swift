@@ -200,7 +200,7 @@ final class Settings: NSObject, NSApplicationDelegate, NSTableViewDataSource, NS
                 if Self.launchctl(["print", target]) == nil {
                     if label == GuardFiles.guardLabel,
                        let heartbeat = try? GuardFiles.load(GuardHeartbeat.self, from: GuardFiles.heartbeat),
-                       heartbeat.isFresh, heartbeat.supportsProfileSelection != true {
+                       heartbeat.isFresh, heartbeat.agentVersion != GuardFiles.agentVersion {
                         failure = Self.launchctl(["kickstart", "-k", target])
                     }
                     continue
@@ -253,17 +253,19 @@ final class Settings: NSObject, NSApplicationDelegate, NSTableViewDataSource, NS
         let heartbeat = try? GuardFiles.load(GuardHeartbeat.self, from: GuardFiles.heartbeat)
         let fresh = heartbeat.flatMap { $0.isFresh ? $0 : nil }
         let profiles = fresh?.profiles
-        let selected = WireGuardProfile.selected(draftProfileID, in: profiles ?? [])
+        let selectedID = WireGuardProfile.monitoringID(savedID: draftProfileID, profiles: profiles)
         renderProfiles(profiles)
-        if profiles == nil {
+        if selectedID == nil, profiles == nil {
             tunnelLabel.stringValue = "Список туннелей недоступен"
-        } else if selected == nil, draftProfileID != nil {
-            tunnelLabel.stringValue = "Сохранённый туннель недоступен"
-        } else if profiles?.isEmpty == true {
+        } else if selectedID == nil, profiles?.isEmpty == true {
             tunnelLabel.stringValue = "Создайте туннель в приложении WireGuard"
-        } else if selected == nil {
+        } else if selectedID == nil {
             tunnelLabel.stringValue = "Выберите туннель WireGuard"
-        } else if fresh?.profileID != selected?.id {
+        } else if fresh == nil {
+            tunnelLabel.stringValue = "Статус туннеля недоступен"
+        } else if fresh?.profileID != selectedID, draftProfileID == saved.profileID {
+            tunnelLabel.stringValue = "Ожидается отчёт о состоянии туннеля"
+        } else if fresh?.profileID != selectedID {
             tunnelLabel.stringValue = "Примените выбор, чтобы увидеть статус туннеля"
         } else {
             switch fresh?.tunnel ?? .unavailable {
@@ -275,7 +277,7 @@ final class Settings: NSObject, NSApplicationDelegate, NSTableViewDataSource, NS
             }
         }
 
-        let outdatedGuard = fresh.map { $0.supportsProfileSelection != true } ?? false
+        let outdatedGuard = fresh.map { $0.agentVersion != GuardFiles.agentVersion } ?? false
         repair.isHidden = checkingServices || (fresh != nil && !outdatedGuard)
         repair.title = outdatedGuard ? "Обновить…" : "Настроить…"
         switch fresh {
@@ -321,10 +323,16 @@ final class Settings: NSObject, NSApplicationDelegate, NSTableViewDataSource, NS
             applyLabel.stringValue = "Защита выключена."
         }
 
-        let canEnable = !apps.isEmpty && selected != nil
+        let canEnable = !apps.isEmpty && canUseProfile(selectedID, heartbeat: fresh)
         apply.isEnabled = configReadError == nil && hasEdits && (enabled.state != .on || canEnable)
         remove.isEnabled = table.numberOfSelectedRows > 0
         emptyLabel.isHidden = !apps.isEmpty
+    }
+
+    private func canUseProfile(_ id: UUID?, heartbeat: GuardHeartbeat?) -> Bool {
+        guard let id, let heartbeat, heartbeat.agentVersion == GuardFiles.agentVersion else { return false }
+        return heartbeat.profiles?.contains(where: { $0.id == id }) == true
+            || (heartbeat.profileID == id && heartbeat.tunnel != .unavailable)
     }
 
     @objc private func editChanged() { refresh() }
@@ -409,9 +417,9 @@ final class Settings: NSObject, NSApplicationDelegate, NSTableViewDataSource, NS
     @objc private func applyChanges() {
         let heartbeat = try? GuardFiles.load(GuardHeartbeat.self, from: GuardFiles.heartbeat)
         let fresh = heartbeat.flatMap { $0.isFresh ? $0 : nil }
-        let profile = WireGuardProfile.selected(draftProfileID, in: fresh?.profiles ?? [])
-        guard enabled.state != .on || profile != nil else { refresh(); return }
-        let config = SettingsConfig(enabled: enabled.state == .on, apps: apps, profileID: profile?.id ?? draftProfileID)
+        let profileID = WireGuardProfile.monitoringID(savedID: draftProfileID, profiles: fresh?.profiles)
+        guard enabled.state != .on || canUseProfile(profileID, heartbeat: fresh) else { refresh(); return }
+        let config = SettingsConfig(enabled: enabled.state == .on, apps: apps, profileID: profileID)
         let tunnelConnected = fresh?.error == nil && fresh?.profileID == config.profileID && fresh?.tunnel == .connected
         guard config.enabled && !tunnelConnected else {
             persist(config)
